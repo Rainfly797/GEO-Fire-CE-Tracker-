@@ -33,7 +33,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 button{cursor:pointer;border:0;border-radius:4px;padding:11px 16px;font-weight:600;background:var(--hi);color:var(--hi-ink);margin-top:14px;width:100%}
 button.ghost{background:none;color:var(--muted);width:auto;margin:0;padding:4px 8px;border:1px solid var(--line);font-size:13px}
 button.theme{width:auto;margin:0;padding:6px 10px;background:none;color:#fff;border:1px solid #555}
-.cat{display:grid;grid-template-columns:130px 1fr 46px;gap:8px;align-items:center;font-size:14px;margin:6px 0}
+.cat{display:grid;grid-template-columns:130px 1fr 74px;gap:8px;align-items:center;font-size:14px;margin:6px 0}
 .cat .track{margin:0;height:8px}
 .entry{display:flex;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid var(--line)}
 .entry b{font-size:17px}.hrs{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:26px;white-space:nowrap;text-align:right}
@@ -52,11 +52,13 @@ button.theme{width:auto;margin:0;padding:6px 10px;background:none;color:#fff;bor
 <main>
 <div class="stack">
 <section><h2>Hours needed</h2>
+<label for="view">Card</label><select id="view"></select>
 <div class="big"><span id="left">0</span><small> hrs to go</small></div>
 <div class="track"><div class="fill" id="bar"></div></div>
 <div class="muted" id="status"></div></section>
 <section><h2>Log training</h2>
 <form id="f" onsubmit="return false">
+<label for="card">Apply to card</label><select id="card" required></select>
 <label for="subject">Subject</label><input id="subject" required placeholder="Pump operations">
 <div class="row"><div><label for="date">Date</label><input id="date" type="date" required></div>
 <div><label for="time">Time</label><input id="time" type="time"></div></div>
@@ -76,9 +78,18 @@ button.theme{width:auto;margin:0;padding:6px 10px;background:none;color:#fff;bor
 <section><details><summary>Card, reminders and settings</summary>
 <label for="name">Your name</label><input id="name" autocomplete="name">
 <label for="newpin">PIN lock (optional)</label><input id="newpin" type="password" inputmode="numeric" placeholder="Leave blank for none">
-<div class="row"><div><label for="goal">Required hours</label><input id="goal" type="number" min="1" step="0.5"></div>
-<div><label for="due">Renewal date</label><input id="due" type="date"></div></div>
-<label for="exp">Card expiration date</label><input id="exp" type="date">
+<h2 style="margin-top:20px">Cards</h2>
+<label for="ctype">Card type</label><select id="ctype"></select><input id="ctypeother" placeholder="Type the card name" style="margin-top:6px" hidden>
+<label for="cexp">Expiration date</label><input id="cexp" type="date">
+<label for="ncat">CE hours required (optional)</label>
+<div class="pick" style="grid-template-columns:1fr 84px"><select id="ncat" aria-label="Category"></select><input id="nhrs" type="number" min="0.5" step="0.5" placeholder="Hours" aria-label="Required hours"></div>
+<button type="button" id="cadd">Add card</button>
+<div id="clist"></div>
+<h2 style="margin-top:20px">Card requirements and scan</h2>
+<label for="rcard">Card</label><select id="rcard"></select>
+<label>CE hours required, by category</label>
+<div class="pick" style="grid-template-columns:1fr 84px auto"><select id="rcat" aria-label="Category"></select><input id="rhrs" type="number" min="0.5" step="0.5" placeholder="Hours" aria-label="Required hours"><button type="button" class="sm" id="radd">Add</button></div>
+<div id="rlist"></div>
 <label for="cardscan">Card scan</label><input id="cardscan" type="file" accept="image/*"><input id="cardshot" type="file" accept="image/*" capture="environment" hidden><button type="button" class="alt" id="cardshotbtn">Take photo with camera</button><div class="th" id="cardth"></div>
 <label>Remind me before expiration or renewal</label>
 <div class="chk" id="rem"></div>
@@ -93,8 +104,8 @@ button.theme{width:auto;margin:0;padding:6px 10px;background:none;color:#fff;bor
 </div>
 </main>
 <script>
-var CATS=["Fire suppression","EMS / medical","Hazmat","Rescue / technical","Officer / leadership","Other"],REM=[90,60,30,14,7];
-var S={name:"",pinHash:"",goal:24,due:"",exp:"",cardScan:"",remind:[30,7],items:[],locs:["Station 61","Station 62","Station 51","State academy","Online"],inst:["Nick Cimmarusti","Rob Poseley","KC Moore","Ryan Howard"],cat:0};
+var CATS=["Fire suppression","EMS / Medical","Hazmat","Rescue / technical","Officer / leadership","Other"],REM=[90,60,30,14,7];
+var S={name:"",pinHash:"",cards:null,view:"",req:{},due:"",exp:"",cardScan:"",remind:[30,7],items:[],locs:["Station 61","Station 62","Station 51","State academy","Online"],inst:["Nick Cimmarusti","Rob Poseley","KC Moore","Ryan Howard"],cat:0};
 var K="geo-fire-ce-v2",$=function(i){return document.getElementById(i)},pend=[],newKind="";
 try{var r=localStorage.getItem(K)||localStorage.getItem("geo-fire-ce");if(r){var o=JSON.parse(r);if(o.items)o.items=o.items.map(function(i){return i.subject?i:{id:i.id,subject:i.title,date:i.date,time:"",hours:i.hours,cat:i.cat,loc:i.prov||"",instr:"",note:i.note||"",scans:[]}});Object.assign(S,o);}}catch(e){}
 function save(){try{localStorage.setItem(K,JSON.stringify(S));}catch(e){$("msg").textContent="Could not save to this browser.";}}
@@ -111,33 +122,43 @@ function allScans(){return new Promise(function(ok){tx("readonly",function(s,set
 function thumbs(el,ids){el.innerHTML="";ids.forEach(function(id){getScan(id).then(function(r){if(!r)return;var im=new Image(),u=URL.createObjectURL(r.blob);im.src=u;im.alt="Scan "+esc(r.name||"");im.onclick=function(){$("lb").firstChild.src=u;$("lb").style.display="flex"};el.appendChild(im)})})}
 $("lb").onclick=function(){$("lb").style.display="none"};
 /* helpers */
+function norm(){S.cards=S.cards||[];
+if(!S.cards.length&&(S.items.length||S.exp||S.due||S.cardScan||Object.keys(S.req||{}).length)){S.cards.push({id:"c"+Date.now(),type:"My card",exp:S.exp||S.due||"",req:S.req||{},scan:S.cardScan||""});S.exp="";S.due="";S.cardScan="";S.req={}}
+S.items.forEach(function(i){if(!i.card&&S.cards.length)i.card=S.cards[0].id});
+if(!S.cards.some(function(c){return c.id===S.view}))S.view=S.cards.length?S.cards[0].id:"";S.locs=S.locs.filter(function(n){return n!=="Station 1"});S.items.forEach(function(i){if(i.cat==="EMS / medical")i.cat="EMS / Medical"})}norm();
 ["Station 51","Station 62","Station 61"].forEach(function(n){if(S.locs.indexOf(n)<0)S.locs.unshift(n)});
 ["Ryan Howard","KC Moore","Rob Poseley","Nick Cimmarusti"].forEach(function(n){if(S.inst.indexOf(n)<0)S.inst.unshift(n)});
 function fill(id,arr,sel){$(id).innerHTML='<option value="">Not set</option>'+arr.map(function(c){return "<option"+(c===sel?" selected":"")+">"+esc(c)+"</option>"}).join("")+((id==="loc"||id==="ins")?'<option value="__other"'+(sel==="__other"?" selected":"")+'>Other (type it in)</option>':"")}
 function days(d){return Math.ceil((new Date(d+"T00:00:00")-new Date())/864e5)}
 function hash(s){return crypto.subtle.digest("SHA-256",new TextEncoder().encode("geo"+s)).then(function(b){return Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,"0")}).join("")})}
 /* render */
+function catH(c,id){return S.items.filter(function(i){return i.card===id&&i.cat===c}).reduce(function(a,i){return a+i.hours},0)}
+function fillCards(id,sel){var ok=S.cards.some(function(c){return c.id===sel});if(!ok&&S.cards.length)sel=S.cards[0].id;
+ $(id).innerHTML=S.cards.length?S.cards.map(function(c){return '<option value="'+c.id+'"'+(c.id===sel?" selected":"")+">"+esc(c.type)+(c.exp?" (exp "+esc(c.exp)+")":"")+"</option>"}).join(""):'<option value="">No cards yet</option>'}
 function render(){
- var t=S.items.reduce(function(a,i){return a+i.hours},0),g=Math.max(S.goal||1,1),left=Math.max(0,g-t);
- $("left").textContent=+left.toFixed(2);$("bar").style.width=Math.min(100,t/g*100)+"%";
- var m=+t.toFixed(2)+" of "+g+" hours logged."+(left?"":" Goal met.");
- if(S.due){var d=days(S.due);m+=d>=0?" "+d+" days until renewal.":" Renewal date passed.";$("status").className=(left>0&&d<60)?"warn":"muted";}else $("status").className="muted";
- $("status").textContent=m;$("who").textContent=S.name;
+ var cd=S.cards.filter(function(c){return c.id===S.view})[0],req=cd?cd.req:{};
+ fillCards("view",S.view);fillCards("card",$("card").value||S.view);fillCards("rcard",$("rcard").value||S.view);
+ var g=0,t=0;Object.keys(req).forEach(function(c){g+=req[c];t+=Math.min(catH(c,S.view),req[c])});var left=Math.max(0,g-t);
+ $("left").textContent=g?+left.toFixed(2):"0";$("bar").style.width=g?Math.min(100,t/g*100)+"%":"0%";
+ var m=!cd?"Add a card in settings to start tracking.":g?+t.toFixed(2)+" of "+g+" required hours completed."+(left?"":" All requirements met."):"Add CE hour requirements for this card in settings.",cls="muted";
+ if(cd&&cd.exp){var d=days(cd.exp);m+=d>=0?" Card expires in "+d+" days.":" Card expired "+(-d)+" days ago.";if(left>0&&d<60)cls="warn"}
+ $("status").className=cls;$("status").textContent=m;$("who").textContent=S.name;
  var b="",mx=Math.max.apply(null,S.remind.concat([0]));
- [["Card expires",S.exp],["Renewal due",S.due]].forEach(function(p){if(!p[1])return;var d=days(p[1]);
-  if(d<0)b+='<div class="banner red">'+p[0]+" date passed "+(-d)+" days ago.</div>";
-  else if(S.remind.length&&d<=mx)b+='<div class="banner'+(d<=7?" red":"")+'">'+p[0]+" in "+d+" days ("+esc(p[1])+").</div>"});
+ S.cards.forEach(function(c){if(!c.exp)return;var d=days(c.exp);
+  if(d<0)b+='<div class="banner red">'+esc(c.type)+" expired "+(-d)+" days ago.</div>";
+  else if(S.remind.length&&d<=mx)b+='<div class="banner'+(d<=7?" red":"")+'">'+esc(c.type)+" expires in "+d+" days ("+esc(c.exp)+").</div>"});
  $("banners").innerHTML=b;
- $("cats").innerHTML=CATS.map(function(c){var h=S.items.filter(function(i){return i.cat===c}).reduce(function(a,i){return a+i.hours},0);
-  return '<div class="cat"><span>'+c+'</span><div class="track"><div class="fill" style="width:'+Math.min(100,h/g*100)+'%"></div></div><span>'+(+h.toFixed(2))+"</span></div>"}).join("");
- var s=S.items.slice().sort(function(a,b){return (b.date+(b.time||"")).localeCompare(a.date+(a.time||""))});
- $("list").innerHTML=s.length?s.map(function(i){return '<div class="entry"><div><b>'+esc(i.subject)+'</b><div class="muted"><span class="tag">'+esc(i.cat)+"</span>"+esc(i.date)+(i.time?" "+esc(i.time):"")+"</div><div class=\"muted\">"+[i.loc,i.instr].filter(Boolean).map(esc).join(" · ")+"</div>"+(i.note?'<div class="muted">'+esc(i.note)+"</div>":"")+'<div class="th" id="t'+i.id+'"></div></div><div><div class="hrs">'+i.hours+' hrs</div><button class="ghost" type="button" data-id="'+i.id+'">Remove</button></div></div>'}).join(""):'<p class="muted">No training logged yet. Add your first course.</p>';
+ $("cats").innerHTML=CATS.map(function(c){var h=catH(c,S.view),q=req[c];
+  return '<div class="cat"><span>'+c+'</span><div class="track"><div class="fill" style="width:'+(q?Math.min(100,h/q*100):0)+'%"></div></div><span>'+(+h.toFixed(2))+(q?" / "+q:"")+"</span></div>"}).join("");
+ var s=S.items.filter(function(i){return i.card===S.view}).sort(function(a,b){return (b.date+(b.time||"")).localeCompare(a.date+(a.time||""))});
+ $("list").innerHTML=s.length?s.map(function(i){return '<div class="entry"><div><b>'+esc(i.subject)+'</b><div class="muted"><span class="tag">'+esc(i.cat)+"</span>"+esc(i.date)+(i.time?" "+esc(i.time):"")+'</div><div class="muted">'+[i.loc,i.instr].filter(Boolean).map(esc).join(" · ")+"</div>"+(i.note?'<div class="muted">'+esc(i.note)+"</div>":"")+'<div class="th" id="t'+i.id+'"></div></div><div><div class="hrs">'+i.hours+' hrs</div><button class="ghost" type="button" data-id="'+i.id+'">Remove</button></div></div>'}).join(""):'<p class="muted">'+(cd?"No training logged for this card yet.":"Add a card in settings, then log training for it.")+"</p>";
  s.forEach(function(i){if(i.scans&&i.scans.length)thumbs($("t"+i.id),i.scans)});
  var selL=$("loc").value,selI=$("ins").value;fill("loc",S.locs,selL);fill("ins",S.inst,selI);
+ clist();rlist();
 }
 function pendRender(){$("pend").innerHTML=pend.map(function(p){return '<span class="tag">'+esc(p.name)+"</span>"}).join("")}
 /* events */
-$("cat").innerHTML=CATS.map(function(c){return "<option>"+c+"</option>"}).join("");
+$("cat").innerHTML=CATS.map(function(c){return "<option>"+c+"</option>"}).join("");$("cat").value="EMS / Medical";
 $("date").value=new Date().toISOString().slice(0,10);
 $("scan").onchange=function(){Array.prototype.forEach.call($("scan").files,function(f){pend.push({id:"s"+Date.now()+Math.random().toString(36).slice(2,6),blob:f,name:f.name})});$("scan").value="";pendRender()};
 $("cardscan").onchange=function(){cardPut($("cardscan").files[0]);$("cardscan").value=""};
@@ -154,7 +175,7 @@ $("add").onclick=function(){
  if($("loc").value==="__other"&&!$("locother").value.trim()){$("locother").focus();return}
  if($("ins").value==="__other"&&!$("insother").value.trim()){$("insother").focus();return}
  var ids=pend.map(function(p){return p.id}),jobs=pend.map(function(p){return putScan(p.id,p.blob,p.name)});
- S.items.push({id:Date.now(),subject:$("subject").value.trim(),date:$("date").value,time:$("time").value,hours:parseFloat($("hours").value),cat:$("cat").value,loc:$("loc").value==="__other"?$("locother").value.trim():$("loc").value,instr:$("ins").value==="__other"?$("insother").value.trim():$("ins").value,note:$("note").value.trim(),scans:ids});
+ S.view=$("card").value;S.items.push({id:Date.now(),card:S.view,subject:$("subject").value.trim(),date:$("date").value,time:$("time").value,hours:parseFloat($("hours").value),cat:$("cat").value,loc:$("loc").value==="__other"?$("locother").value.trim():$("loc").value,instr:$("ins").value==="__other"?$("insother").value.trim():$("ins").value,note:$("note").value.trim(),scans:ids});
  $("subject").value="";$("locother").value="";$("locother").hidden=true;if($("loc").value==="__other")$("loc").value="";$("insother").value="";$("insother").hidden=true;if($("ins").value==="__other")$("ins").value="";$("hours").value="";$("note").value="";$("time").value="";pend=[];pendRender();
  save();Promise.all(jobs).then(render);render();};
 $("list").onclick=function(e){var id=e.target.getAttribute("data-id");if(!id)return;
@@ -163,12 +184,12 @@ $("list").onclick=function(e){var id=e.target.getAttribute("data-id");if(!id)ret
  S.items=S.items.filter(function(i){return String(i.id)!==id});save();render();};
 /* settings */
 $("rem").innerHTML=REM.map(function(d){return '<label><input type="checkbox" value="'+d+'"> '+d+" days</label>"}).join("");
-function loadSet(){$("name").value=S.name;$("goal").value=S.goal;$("due").value=S.due;$("exp").value=S.exp;
+function loadSet(){$("name").value=S.name;
  document.querySelectorAll("#rem input").forEach(function(c){c.checked=S.remind.indexOf(+c.value)>=0});
- if(S.cardScan)thumbs($("cardth"),[S.cardScan]);}
-function cardPut(f){if(!f)return;var id="card"+Date.now();if(S.cardScan)delScan(S.cardScan);putScan(id,f,f.name).then(function(){S.cardScan=id;save();thumbs($("cardth"),[id])})};
+ }
+function cardPut(f){if(!f)return;var id="card"+Date.now();var c=rc();if(!c)return;if(c.scan)delScan(c.scan);putScan(id,f,f.name).then(function(){c.scan=id;save();thumbs($("cardth"),[id])})};
 $("saveset").onclick=function(){
- S.name=$("name").value.trim();S.goal=parseFloat($("goal").value)||24;S.due=$("due").value;S.exp=$("exp").value;
+ S.name=$("name").value.trim();
  S.remind=Array.prototype.filter.call(document.querySelectorAll("#rem input"),function(c){return c.checked}).map(function(c){return +c.value});
  var p=$("newpin").value,fin=function(){save();render();$("msg").textContent="Settings saved.";$("newpin").value=""};
  if(p)hash(p).then(function(h){S.pinHash=h;fin()});else fin();};
@@ -184,9 +205,35 @@ $("rs").onclick=function(){if($("rs").textContent==="Restore from file"){$("rs")
 $("rf").onchange=function(){var f=$("rf").files[0];if(!f)return;var fr=new FileReader();fr.onload=function(){try{
  var o=JSON.parse(fr.result);if(o.app!=="geo-fire-ce")throw 0;
  var keepPin=S.pinHash;S=Object.assign({},S,o.state,{pinHash:keepPin});
- Promise.all(o.scans.map(function(s){return fetch(s.data).then(function(r){return r.blob()}).then(function(b){return putScan(s.id,b,s.name)})})).then(function(){save();loadSet();render();$("msg").textContent="Restored "+S.items.length+" trainings."});
+ Promise.all(o.scans.map(function(s){return fetch(s.data).then(function(r){return r.blob()}).then(function(b){return putScan(s.id,b,s.name)})})).then(function(){norm();save();loadSet();render();$("msg").textContent="Restored "+S.items.length+" trainings."});
  }catch(e){$("msg").textContent="That file is not a GEO Fire CE backup."}};fr.readAsText(f);$("rf").value=""};
 $("theme").onclick=function(){var r=document.documentElement,dark=r.getAttribute("data-theme")==="dark"||(!r.getAttribute("data-theme")&&matchMedia("(prefers-color-scheme:dark)").matches);r.setAttribute("data-theme",dark?"light":"dark")};
+var CTYPES=["Firefighter I","Firefighter II","EMT","Paramedic","Hazmat Operations","Driver / Operator","Fire Officer","Fire Inspector","Instructor"];
+$("ctype").innerHTML=CTYPES.map(function(c){return "<option>"+c+"</option>"}).join("")+'<option value="__other">Other (type it in)</option>';
+$("ncat").innerHTML=CATS.map(function(c){return "<option>"+c+"</option>"}).join("");$("ncat").value="EMS / Medical";
+$("ctype").onchange=function(){$("ctypeother").hidden=$("ctype").value!=="__other"};
+$("cadd").onclick=function(){var t=$("ctype").value==="__other"?$("ctypeother").value.trim():$("ctype").value;
+ if(!t){$("ctypeother").hidden=false;$("ctypeother").focus();return}
+ var c={id:"c"+Date.now(),type:t,exp:$("cexp").value,req:(function(){var h=parseFloat($("nhrs").value),o={};if(h>0)o[$("ncat").value]=h;return o})(),scan:""};S.cards.push(c);S.view=c.id;save();render();
+ $("card").value=c.id;$("rcard").value=c.id;rlist();$("cexp").value="";$("nhrs").value="";$("ctypeother").value="";$("ctypeother").hidden=true;$("ctype").value=CTYPES[0];
+ $("msg").textContent="Card added. Add more CE hour requirements below if needed."};
+$("view").onchange=function(){S.view=$("view").value;$("card").value=S.view;$("rcard").value=S.view;save();render()};
+$("rcard").onchange=rlist;
+function clist(){$("clist").innerHTML=S.cards.length?S.cards.map(function(c){var d=c.exp?days(c.exp):0,n=S.items.filter(function(i){return i.card===c.id}).length;
+ return '<div class="entry" style="padding:8px 0"><span><b>'+esc(c.type)+'</b><br><span class="muted">'+(c.exp?"Expires "+esc(c.exp)+(d<0?" (expired)":" ("+d+" days)"):"No expiration date")+" · "+n+' trainings</span></span><button class="ghost" type="button" data-cd="'+c.id+'">Remove</button></div>'}).join(""):'<p class="muted">No cards yet. Choose a card type, enter its expiration date and tap Add card.</p>'}
+$("clist").onclick=function(e){var id=e.target.getAttribute("data-cd");if(!id)return;
+ var mine=S.items.filter(function(i){return i.card===id}),c=S.cards.filter(function(x){return x.id===id})[0];
+ if(e.target.textContent==="Remove"){e.target.textContent=mine.length?"Confirm: delete card and "+mine.length+" trainings":"Confirm remove";return}
+ mine.forEach(function(i){(i.scans||[]).forEach(delScan)});if(c&&c.scan)delScan(c.scan);
+ S.items=S.items.filter(function(i){return i.card!==id});S.cards=S.cards.filter(function(x){return x.id!==id});norm();save();render()};
+function rc(){return S.cards.filter(function(c){return c.id===$("rcard").value})[0]}
+$("rcat").innerHTML=CATS.map(function(c){return "<option>"+c+"</option>"}).join("");$("rcat").value="EMS / Medical";
+function rlist(){var c=rc();
+ if(!c){$("rlist").innerHTML='<p class="muted">Add a card first.</p>';$("cardth").innerHTML="";return}
+ var k=Object.keys(c.req);$("rlist").innerHTML=k.length?k.map(function(x){return '<div class="entry" style="padding:8px 0"><span>'+esc(x)+': <b>'+c.req[x]+' hrs</b></span><button class="ghost" type="button" data-rc="'+esc(x)+'">Remove</button></div>'}).join(""):'<p class="muted">No requirements for this card yet. Choose a category, enter hours and tap Add.</p>';
+ thumbs($("cardth"),c.scan?[c.scan]:[])}
+$("radd").onclick=function(){var c=rc(),h=parseFloat($("rhrs").value);if(!c)return;if(!(h>0)){$("rhrs").focus();return}c.req[$("rcat").value]=h;$("rhrs").value="";save();render()};
+$("rlist").onclick=function(e){var x=e.target.getAttribute("data-rc"),c=rc();if(!x||!c)return;delete c.req[x];save();render()};
 /* sign in */
 $("unlock").onclick=function(){hash($("pin").value).then(function(h){if(h===S.pinHash){$("lock").style.display="none";$("pin").value=""}else $("lockmsg").textContent="Wrong PIN."})};
 $("pin").onkeydown=function(e){if(e.key==="Enter")$("unlock").click()};
