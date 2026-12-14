@@ -62,8 +62,8 @@ button.theme{width:auto;margin:0;padding:6px 10px;background:none;color:#fff;bor
 <div><label for="time">Time</label><input id="time" type="time"></div></div>
 <div class="row"><div><label for="hours">Hours</label><input id="hours" type="number" min="0.25" step="0.25" required></div>
 <div><label for="cat">Category</label><select id="cat"></select></div></div>
-<label for="loc">Location</label><div class="pick"><select id="loc"></select><button class="alt" type="button" data-new="loc">New</button></div>
-<label for="ins">Instructor</label><div class="pick"><select id="ins"></select><button class="alt" type="button" data-new="ins">New</button></div>
+<label for="loc">Location</label><div class="pick"><select id="loc"></select><button class="alt" type="button" data-new="loc">New</button></div><input id="locother" placeholder="Type the location" style="margin-top:6px" hidden>
+<label for="ins">Instructor</label><div class="pick"><select id="ins"></select><button class="alt" type="button" data-new="ins">New</button></div><input id="insother" placeholder="Type the instructor name" style="margin-top:6px" hidden>
 <div class="pick" id="newbox" hidden><input id="newval" placeholder="Name"><button type="button" id="newadd">Add to list</button></div>
 <label for="note">Notes</label><textarea id="note" rows="2"></textarea>
 <label for="scan">Scanned certificate or sign-in sheet</label><input id="scan" type="file" accept="image/*" multiple><input id="shot" type="file" accept="image/*" capture="environment" hidden><button type="button" class="alt" id="shotbtn">Take photo with camera</button>
@@ -94,7 +94,7 @@ button.theme{width:auto;margin:0;padding:6px 10px;background:none;color:#fff;bor
 </main>
 <script>
 var CATS=["Fire suppression","EMS / medical","Hazmat","Rescue / technical","Officer / leadership","Other"],REM=[90,60,30,14,7];
-var S={name:"",pinHash:"",goal:24,due:"",exp:"",cardScan:"",remind:[30,7],items:[],locs:["Station 1","State academy","Online"],inst:[],cat:0};
+var S={name:"",pinHash:"",goal:24,due:"",exp:"",cardScan:"",remind:[30,7],items:[],locs:["Station 61","Station 62","Station 51","State academy","Online"],inst:["Nick Cimmarusti","Rob Poseley","KC Moore","Ryan Howard"],cat:0};
 var K="geo-fire-ce-v2",$=function(i){return document.getElementById(i)},pend=[],newKind="";
 try{var r=localStorage.getItem(K)||localStorage.getItem("geo-fire-ce");if(r){var o=JSON.parse(r);if(o.items)o.items=o.items.map(function(i){return i.subject?i:{id:i.id,subject:i.title,date:i.date,time:"",hours:i.hours,cat:i.cat,loc:i.prov||"",instr:"",note:i.note||"",scans:[]}});Object.assign(S,o);}}catch(e){}
 function save(){try{localStorage.setItem(K,JSON.stringify(S));}catch(e){$("msg").textContent="Could not save to this browser.";}}
@@ -111,7 +111,9 @@ function allScans(){return new Promise(function(ok){tx("readonly",function(s,set
 function thumbs(el,ids){el.innerHTML="";ids.forEach(function(id){getScan(id).then(function(r){if(!r)return;var im=new Image(),u=URL.createObjectURL(r.blob);im.src=u;im.alt="Scan "+esc(r.name||"");im.onclick=function(){$("lb").firstChild.src=u;$("lb").style.display="flex"};el.appendChild(im)})})}
 $("lb").onclick=function(){$("lb").style.display="none"};
 /* helpers */
-function fill(id,arr,sel){$(id).innerHTML='<option value="">Not set</option>'+arr.map(function(c){return "<option"+(c===sel?" selected":"")+">"+esc(c)+"</option>"}).join("")}
+["Station 51","Station 62","Station 61"].forEach(function(n){if(S.locs.indexOf(n)<0)S.locs.unshift(n)});
+["Ryan Howard","KC Moore","Rob Poseley","Nick Cimmarusti"].forEach(function(n){if(S.inst.indexOf(n)<0)S.inst.unshift(n)});
+function fill(id,arr,sel){$(id).innerHTML='<option value="">Not set</option>'+arr.map(function(c){return "<option"+(c===sel?" selected":"")+">"+esc(c)+"</option>"}).join("")+((id==="loc"||id==="ins")?'<option value="__other"'+(sel==="__other"?" selected":"")+'>Other (type it in)</option>':"")}
 function days(d){return Math.ceil((new Date(d+"T00:00:00")-new Date())/864e5)}
 function hash(s){return crypto.subtle.digest("SHA-256",new TextEncoder().encode("geo"+s)).then(function(b){return Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,"0")}).join("")})}
 /* render */
@@ -141,15 +143,19 @@ $("scan").onchange=function(){Array.prototype.forEach.call($("scan").files,funct
 $("cardscan").onchange=function(){cardPut($("cardscan").files[0]);$("cardscan").value=""};
 $("cardshotbtn").onclick=function(){$("cardshot").click()};
 $("cardshot").onchange=function(){cardPut($("cardshot").files[0]);$("cardshot").value=""};
+$("loc").onchange=function(){$("locother").hidden=$("loc").value!=="__other"};
+$("ins").onchange=function(){$("insother").hidden=$("ins").value!=="__other"};
 $("shotbtn").onclick=function(){$("shot").click()};
 $("shot").onchange=function(){Array.prototype.forEach.call($("shot").files,function(f){pend.push({id:"s"+Date.now()+Math.random().toString(36).slice(2,6),blob:f,name:f.name||"photo.jpg"})});$("shot").value="";pendRender()};
 document.querySelectorAll("[data-new]").forEach(function(b){b.onclick=function(){newKind=b.getAttribute("data-new");$("newbox").hidden=false;$("newval").value="";$("newval").focus()}});
 $("newadd").onclick=function(){var v=$("newval").value.trim();if(!v)return;var arr=newKind==="loc"?S.locs:S.inst;if(arr.indexOf(v)<0)arr.push(v);save();render();$(newKind).value=v;$("newbox").hidden=true};
 $("add").onclick=function(){
  if(!$("f").reportValidity())return;
+ if($("loc").value==="__other"&&!$("locother").value.trim()){$("locother").focus();return}
+ if($("ins").value==="__other"&&!$("insother").value.trim()){$("insother").focus();return}
  var ids=pend.map(function(p){return p.id}),jobs=pend.map(function(p){return putScan(p.id,p.blob,p.name)});
- S.items.push({id:Date.now(),subject:$("subject").value.trim(),date:$("date").value,time:$("time").value,hours:parseFloat($("hours").value),cat:$("cat").value,loc:$("loc").value,instr:$("ins").value,note:$("note").value.trim(),scans:ids});
- $("subject").value="";$("hours").value="";$("note").value="";$("time").value="";pend=[];pendRender();
+ S.items.push({id:Date.now(),subject:$("subject").value.trim(),date:$("date").value,time:$("time").value,hours:parseFloat($("hours").value),cat:$("cat").value,loc:$("loc").value==="__other"?$("locother").value.trim():$("loc").value,instr:$("ins").value==="__other"?$("insother").value.trim():$("ins").value,note:$("note").value.trim(),scans:ids});
+ $("subject").value="";$("locother").value="";$("locother").hidden=true;if($("loc").value==="__other")$("loc").value="";$("insother").value="";$("insother").hidden=true;if($("ins").value==="__other")$("ins").value="";$("hours").value="";$("note").value="";$("time").value="";pend=[];pendRender();
  save();Promise.all(jobs).then(render);render();};
 $("list").onclick=function(e){var id=e.target.getAttribute("data-id");if(!id)return;
  if(e.target.textContent==="Remove"){e.target.textContent="Confirm remove";return;}
